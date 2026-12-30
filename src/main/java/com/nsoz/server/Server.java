@@ -915,7 +915,6 @@ public class Server {
             GameData.getInstance().start();
             WorldManager.getInstance().start();
             SocketIO.init();
-            SpawnBossManager.getInstance().init();
 
             // time boss ra
             SpawnBossManager.getInstance().init();

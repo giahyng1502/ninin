@@ -136,7 +136,7 @@ public class LuckyDraw {
         pl.serverMessage("Bạn đã tham gia " + NinjaUtils.getCurrency(numb) + " xu thành công");
     }
 
-    public void update() {
+    public synchronized void update() {
         if (!stop) {
             boolean isWaitStop = LuckyDrawManager.getInstance().isWaitStop();
             int numberOfMember = getNumberOfMemeber();
@@ -168,7 +168,7 @@ public class LuckyDraw {
         this.stop = true;
     }
 
-    public void randomCharWin() {
+    public synchronized void randomCharWin() {
         try {
             List<Integer> players_id_autowin = new ArrayList<>();
             // fix win vxmm
@@ -203,7 +203,7 @@ public class LuckyDraw {
             Char pl = ServerManager.findCharById(m.id);
             // fix tính điểm vxmm win
             if (pl != null) { // người chơi online
-                pl.updateTopVxmm(xuTop);
+                pl.updateTopVxmm(m.xu);
                 history.setBefore(pl.coin, pl.user.gold, pl.yen);
                 pl.addCoin(receive);
                 history.setAfter(pl.coin, pl.user.gold, pl.yen);
@@ -242,7 +242,7 @@ public class LuckyDraw {
                 } finally {
                     stmt.close();
                 }
-                DbManager.getInstance().updateCoin(m.id, (int) coin);
+                DbManager.getInstance().updateCoin(m.id, coin);
                 DbManager.getInstance().updateTopvxmm(m.id,topvxmm );
             }
             history.setLuckyDraw(this.type, this.id, receive, "Thắng");
@@ -261,18 +261,16 @@ public class LuckyDraw {
         return totalMoney;
     }
 
-    public Player find(int id) {
-        synchronized (members) {
-            for (Player pl : members) {
-                if (pl.id == id) {
-                    return pl;
-                }
+    public synchronized Player find(int id) {
+        for (Player pl : members) {
+            if (pl.id == id) {
+                return pl;
             }
         }
         return null;
     }
 
-    public void refresh() {
+    public synchronized void refresh() {
         this.id++;
         timeCount = LuckyDrawManager.TIME_COUNT_DOWN;
         totalMoney = 0;

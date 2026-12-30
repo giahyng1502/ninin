@@ -1,6 +1,7 @@
 const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
+const crypto = require('crypto');
 const fs = require('fs').promises;
 const path = require('path');
 const http = require('http');
@@ -20,11 +21,30 @@ const pool = mysql.createPool({
     queueLimit: 0
 });
 
-// Middleware xác thực siêu đơn giản (dùng hardcoded token cho an toàn cơ bản)
-const API_TOKEN = 'nso_admin_secret_123';
+const PBKDF2_ITERATIONS = 100000;
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16);
+    const derived = crypto.pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, 'sha256');
+    return `$pbkdf2-sha256$${PBKDF2_ITERATIONS}$${salt.toString('base64')}$${derived.toString('base64')}`;
+}
+
+function timingSafeTokenEquals(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+// Middleware xác thực qua biến môi trường ADMIN_API_TOKEN (không hardcode secret)
+const API_TOKEN = (process.env.ADMIN_API_TOKEN || '').trim();
+if (require.main === module && !API_TOKEN) {
+    console.error('FATAL: ADMIN_API_TOKEN environment variable is required.');
+    process.exit(1);
+}
 const checkAuth = (req, res, next) => {
-    const token = req.headers['authorization'];
-    if (token === `Bearer ${API_TOKEN}`) {
+    const token = req.headers['authorization'] || '';
+    if (API_TOKEN && timingSafeTokenEquals(token, `Bearer ${API_TOKEN}`)) {
         next();
     } else {
         res.status(401).json({ error: 'Unauthorized' });
@@ -85,26 +105,98 @@ app.post('/api/users/unstuck', checkAuth, async (req, res) => {
 app.post('/api/users/create', checkAuth, async (req, res) => {
     const { username, password } = req.body;
     if (!username || !password) return res.status(400).json({ error: 'Thiếu tài khoản hoặc mật khẩu' });
+    if (!/^[a-zA-Z0-9]+$/.test(username)) {
+        return res.status(400).json({ error: 'Tên tài khoản chỉ được gồm chữ cái và số' });
+    }
     try {
         const [existing] = await pool.query('SELECT id FROM users WHERE username = ?', [username]);
         if (existing.length > 0) return res.status(400).json({ error: 'Tên tài khoản đã tồn tại' });
         
-        await pool.query('INSERT INTO users (username, password, luong, coin) VALUES (?, ?, 0, 0)', [username, password]);
+        const passwordHash = hashPassword(password);
+        await pool.query("INSERT INTO users (username, password, ninja, luong, coin) VALUES (?, ?, '[]', 0, '0')", [username, passwordHash]);
         res.json({ success: true, message: 'Tạo tài khoản thành công!' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
+async function requireOfflinePlayerById(id, res) {
+    const [rows] = await pool.query(
+        'SELECT p.id, u.online AS online FROM players p JOIN users u ON p.user_id = u.id WHERE p.id = ?',
+        [id]
+    );
+    if (rows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy nhân vật' });
+        return false;
+    }
+    if (rows[0].online === 1) {
+        res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi thực hiện.' });
+        return false;
+    }
+    return true;
+}
+
+async function injectItemToPlayerBag(playerId, itemId, quantity, isLock, upgrade, sys) {
+    const parsedItemId = parseInt(itemId, 10);
+    const q = parseInt(quantity, 10);
+    if (!Number.isInteger(parsedItemId) || parsedItemId < 0) {
+        return { status: 400, error: 'ID vật phẩm không hợp lệ' };
+    }
+    if (!Number.isInteger(q) || q < 1 || q > 10000) {
+        return { status: 400, error: 'Số lượng phải từ 1 đến 10000' };
+    }
+    const [itemData] = await pool.query('SELECT isUpToUp FROM item WHERE id = ?', [parsedItemId]);
+    if (itemData.length === 0) {
+        return { status: 404, error: `Không tìm thấy vật phẩm ID ${parsedItemId}` };
+    }
+    const isUpToUp = itemData[0].isUpToUp === 1;
+    const slotsNeeded = isUpToUp ? 1 : q;
+    if (!isUpToUp && q > 50) {
+        return { status: 400, error: 'Vật phẩm không xếp chồng chỉ được thêm tối đa 50 cái mỗi lần' };
+    }
+
+    const [bagRows] = await pool.query('SELECT bag, numberCellBag FROM players WHERE id = ?', [playerId]);
+    if (bagRows.length === 0) {
+        return { status: 404, error: 'Không tìm thấy nhân vật' };
+    }
+    let currentBag = [];
+    try { currentBag = JSON.parse(bagRows[0].bag || '[]'); } catch (e) { currentBag = []; }
+    const capacity = bagRows[0].numberCellBag || 30;
+    if (currentBag.length + slotsNeeded > capacity) {
+        return { status: 400, error: `Hành trang không đủ ô trống (đang có ${currentBag.length}/${capacity} ô)` };
+    }
+
+    const baseItem = {
+        id: parsedItemId,
+        quantity: isUpToUp ? q : 1,
+        isLock: !!isLock,
+        upgrade: Math.max(0, Math.min(16, parseInt(upgrade, 10) || 0)),
+        sys: Math.max(0, parseInt(sys, 10) || 0),
+        expire: -1,
+        yen: 0,
+        options: []
+    };
+    const itemStr = JSON.stringify(baseItem);
+    let queryStr = "UPDATE players SET bag = JSON_ARRAY_APPEND(IFNULL(bag, '[]')";
+    const params = [];
+    for (let i = 0; i < slotsNeeded; i++) {
+        queryStr += ", '$', JSON_EXTRACT(?, '$')";
+        params.push(itemStr);
+    }
+    queryStr += ') WHERE id = ?';
+    params.push(playerId);
+    await pool.query(queryStr, params);
+    return { status: 200 };
+}
+
 // Cộng điểm nhân vật
 app.post('/api/players/add-points', checkAuth, async (req, res) => {
     const { id, point, spoint } = req.body;
     try {
+        if (!(await requireOfflinePlayerById(id, res))) return;
         const [playerRows] = await pool.query('SELECT point, spoint FROM players WHERE id = ?', [id]);
-        if (playerRows.length === 0) return res.status(404).json({ error: 'Không tìm thấy nhân vật' });
-        
-        let newPoint = Math.min(32767, (playerRows[0].point || 0) + (parseInt(point) || 0));
-        let newSpoint = Math.min(32767, (playerRows[0].spoint || 0) + (parseInt(spoint) || 0));
+        let newPoint = Math.max(0, Math.min(32767, (playerRows[0].point || 0) + (parseInt(point, 10) || 0)));
+        let newSpoint = Math.max(0, Math.min(32767, (playerRows[0].spoint || 0) + (parseInt(spoint, 10) || 0)));
         
         await pool.query('UPDATE players SET point = ?, spoint = ? WHERE id = ?', [newPoint, newSpoint, id]);
         res.json({ success: true, message: 'Cộng điểm thành công!' });
@@ -117,9 +209,10 @@ app.post('/api/players/add-points', checkAuth, async (req, res) => {
 app.post('/api/players/set-task', checkAuth, async (req, res) => {
     const { id, taskId, taskIndex, taskCount } = req.body;
     try {
-        const tid = parseInt(taskId) || 1;
-        const idx = parseInt(taskIndex) || 0;
-        const cnt = parseInt(taskCount) || 0;
+        if (!(await requireOfflinePlayerById(id, res))) return;
+        const tid = parseInt(taskId, 10) || 1;
+        const idx = parseInt(taskIndex, 10) || 0;
+        const cnt = parseInt(taskCount, 10) || 0;
         const taskStr = JSON.stringify({ id: tid, index: idx, count: cnt });
         
         await pool.query('UPDATE players SET taskId = ?, task = ? WHERE id = ?', [tid, taskStr, id]);
@@ -185,7 +278,8 @@ app.get('/api/players', checkAuth, async (req, res) => {
 app.post('/api/players/add-money', checkAuth, async (req, res) => {
     const { id, xu, yen } = req.body;
     try {
-        await pool.query('UPDATE players SET xu = xu + ?, yen = yen + ? WHERE id = ?', [xu || 0, yen || 0, id]);
+        if (!(await requireOfflinePlayerById(id, res))) return;
+        await pool.query('UPDATE players SET xu = xu + ?, yen = yen + ? WHERE id = ?', [parseInt(xu, 10) || 0, parseInt(yen, 10) || 0, id]);
         res.json({ success: true, message: 'Đã buff Xu/Yên thành công!' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -196,8 +290,9 @@ app.post('/api/players/add-money', checkAuth, async (req, res) => {
 app.post('/api/players/add-exp-level', checkAuth, async (req, res) => {
     const { id, level, exp } = req.body;
     try {
-        const addLevel = parseInt(level) || 0;
-        const addExp = parseInt(exp) || 0;
+        if (!(await requireOfflinePlayerById(id, res))) return;
+        const addLevel = parseInt(level, 10) || 0;
+        const addExp = parseInt(exp, 10) || 0;
         
         await pool.query(`
             UPDATE players 
@@ -218,7 +313,8 @@ app.post('/api/players/add-exp-level', checkAuth, async (req, res) => {
 app.post('/api/players/update-task', checkAuth, async (req, res) => {
     const { id, taskId, taskStr } = req.body;
     try {
-        const tId = parseInt(taskId) || 0;
+        if (!(await requireOfflinePlayerById(id, res))) return;
+        const tId = parseInt(taskId, 10) || 0;
         const tStr = typeof taskStr === 'string' && taskStr.trim() !== '' ? taskStr : '[]';
         
         await pool.query('UPDATE players SET taskId = ?, task = ? WHERE id = ?', [tId, tStr, id]);
@@ -232,12 +328,9 @@ app.post('/api/players/update-task', checkAuth, async (req, res) => {
 app.post('/api/players/add-honor-points', checkAuth, async (req, res) => {
     const { id, point } = req.body;
     try {
-        const p = parseInt(point) || 0;
+        const p = parseInt(point, 10) || 0;
         if (p < 0) return res.status(400).json({ error: 'Điểm không hợp lệ' });
-        
-        const [rows] = await pool.query('SELECT u.online AS online FROM players p JOIN users u ON p.user_id = u.id WHERE p.id = ?', [id]);
-        if (rows.length === 0) return res.status(404).json({ error: 'Không tìm thấy nhân vật' });
-        if (rows[0].online === 1) return res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi thực hiện.' });
+        if (!(await requireOfflinePlayerById(id, res))) return;
 
         await pool.query(`
             UPDATE players 
@@ -263,54 +356,13 @@ app.post('/api/players/add-honor-points', checkAuth, async (req, res) => {
     }
 });
 
-// Thêm vật phẩm vào túi đồ nhân vật bằng ID (Tự động đúc chỉ số qua Giftcode)
+// Thêm vật phẩm vào túi đồ nhân vật bằng ID
 app.post('/api/players/add-item', checkAuth, async (req, res) => {
     const { id, itemId, quantity, isLock, upgrade, sys } = req.body;
     try {
-        const [rows] = await pool.query('SELECT p.id, u.online, p.giftcode_unpaid FROM players p JOIN users u ON p.user_id = u.id WHERE p.id = ?', [id]);
-        if (rows.length === 0) return res.status(404).json({ error: 'Không tìm thấy nhân vật' });
-        if (rows[0].online === 1) return res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi nhận quà.' });
-        
-        const [itemData] = await pool.query('SELECT isUpToUp FROM item WHERE id = ?', [itemId]);
-        const isUpToUp = itemData.length > 0 ? itemData[0].isUpToUp : 0;
-        const q = parseInt(quantity) || 1;
-
-        if (isUpToUp === 1) {
-            const newItem = {
-                id: parseInt(itemId),
-                quantity: q,
-                isLock: isLock ? true : false,
-                upgrade: parseInt(upgrade) || 0,
-                sys: parseInt(sys) || 0,
-                expire: -1,
-                yen: 0,
-                options: []
-            };
-            const itemStr = JSON.stringify(newItem);
-            await pool.query("UPDATE players SET bag = JSON_ARRAY_APPEND(IFNULL(bag, '[]'), '$', JSON_EXTRACT(?, '$')) WHERE id = ?", [itemStr, id]);
-        } else {
-            const newItem = {
-                id: parseInt(itemId),
-                quantity: 1,
-                isLock: isLock ? true : false,
-                upgrade: parseInt(upgrade) || 0,
-                sys: parseInt(sys) || 0,
-                expire: -1,
-                yen: 0,
-                options: []
-            };
-            const itemStr = JSON.stringify(newItem);
-            let queryStr = "UPDATE players SET bag = JSON_ARRAY_APPEND(IFNULL(bag, '[]')";
-            let params = [];
-            for (let i = 0; i < q; i++) {
-                queryStr += ", '$', JSON_EXTRACT(?, '$')";
-                params.push(itemStr);
-            }
-            queryStr += ") WHERE id = ?";
-            params.push(id);
-            await pool.query(queryStr, params);
-        }
-        
+        if (!(await requireOfflinePlayerById(id, res))) return;
+        const result = await injectItemToPlayerBag(id, itemId, quantity, isLock, upgrade, sys);
+        if (result.error) return res.status(result.status).json({ error: result.error });
         res.json({ success: true, message: 'Đã thêm vật phẩm trực tiếp vào túi thành công! (Vào game để kiểm tra)' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -325,48 +377,8 @@ app.post('/api/players/gift-item-by-name', checkAuth, async (req, res) => {
         if (players.length === 0) return res.status(404).json({ error: 'Không tìm thấy tên nhân vật này' });
         if (players[0].online === 1) return res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi nhận quà.' });
         
-        const player = players[0];
-        
-        const [itemData] = await pool.query('SELECT isUpToUp FROM item WHERE id = ?', [itemId]);
-        const isUpToUp = itemData.length > 0 ? itemData[0].isUpToUp : 0;
-        const q = parseInt(quantity) || 1;
-
-        if (isUpToUp === 1) {
-            const newItem = {
-                id: parseInt(itemId),
-                quantity: q,
-                isLock: isLock ? true : false,
-                upgrade: parseInt(upgrade) || 0,
-                sys: parseInt(sys) || 0,
-                expire: -1,
-                yen: 0,
-                options: []
-            };
-            const itemStr = JSON.stringify(newItem);
-            await pool.query("UPDATE players SET bag = JSON_ARRAY_APPEND(IFNULL(bag, '[]'), '$', JSON_EXTRACT(?, '$')) WHERE id = ?", [itemStr, player.id]);
-        } else {
-            const newItem = {
-                id: parseInt(itemId),
-                quantity: 1,
-                isLock: isLock ? true : false,
-                upgrade: parseInt(upgrade) || 0,
-                sys: parseInt(sys) || 0,
-                expire: -1,
-                yen: 0,
-                options: []
-            };
-            const itemStr = JSON.stringify(newItem);
-            let queryStr = "UPDATE players SET bag = JSON_ARRAY_APPEND(IFNULL(bag, '[]')";
-            let params = [];
-            for (let i = 0; i < q; i++) {
-                queryStr += ", '$', JSON_EXTRACT(?, '$')";
-                params.push(itemStr);
-            }
-            queryStr += ") WHERE id = ?";
-            params.push(player.id);
-            await pool.query(queryStr, params);
-        }
-        
+        const result = await injectItemToPlayerBag(players[0].id, itemId, quantity, isLock, upgrade, sys);
+        if (result.error) return res.status(result.status).json({ error: result.error });
         res.json({ success: true, message: `Đã thêm Item trực tiếp vào túi của ${playerName}! (Vào game để kiểm tra)` });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -377,10 +389,7 @@ app.post('/api/players/gift-item-by-name', checkAuth, async (req, res) => {
 app.post('/api/players/clear-bag', checkAuth, async (req, res) => {
     const { id } = req.body;
     try {
-        const [rows] = await pool.query('SELECT u.online AS online FROM players p JOIN users u ON p.user_id = u.id WHERE p.id = ?', [id]);
-        if (rows.length === 0) return res.status(404).json({ error: 'Không tìm thấy nhân vật' });
-        if (rows[0].online === 1) return res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi thực hiện.' });
-        
+        if (!(await requireOfflinePlayerById(id, res))) return;
         await pool.query('UPDATE players SET bag = "[]" WHERE id = ?', [id]);
         res.json({ success: true, message: 'Đã xoá sạch hành trang thành công!' });
     } catch (err) {
@@ -392,14 +401,11 @@ app.post('/api/players/clear-bag', checkAuth, async (req, res) => {
 app.post('/api/players/set-bag-size', checkAuth, async (req, res) => {
     const { id, size } = req.body;
     try {
-        const newSize = parseInt(size);
+        const newSize = parseInt(size, 10);
         if (isNaN(newSize) || newSize < 30 || newSize > 255) {
             return res.status(400).json({ error: 'Số ô không hợp lệ (từ 30 đến 255)' });
         }
-        const [rows] = await pool.query('SELECT u.online AS online FROM players p JOIN users u ON p.user_id = u.id WHERE p.id = ?', [id]);
-        if (rows.length === 0) return res.status(404).json({ error: 'Không tìm thấy nhân vật' });
-        if (rows[0].online === 1) return res.status(400).json({ error: 'Nhân vật đang Online! Vui lòng đăng xuất trước khi thực hiện.' });
-        
+        if (!(await requireOfflinePlayerById(id, res))) return;
         await pool.query('UPDATE players SET numberCellBag = ? WHERE id = ?', [newSize, id]);
         res.json({ success: true, message: `Đã cập nhật số ô hành trang thành ${newSize}!` });
     } catch (err) {
@@ -517,7 +523,7 @@ app.post('/api/clans/create', checkAuth, async (req, res) => {
         const [existing] = await pool.query('SELECT id FROM clan WHERE name = ?', [name]);
         if (existing.length > 0) return res.status(400).json({ error: 'Tên gia tộc đã tồn tại' });
         
-        const [player] = await pool.query('SELECT id, class FROM players WHERE name = ?', [main_name]);
+        const [player] = await pool.query('SELECT id, class, IFNULL(JSON_EXTRACT(data, "$.level"), 1) AS level FROM players WHERE name = ?', [main_name]);
         if (player.length === 0) return res.status(404).json({ error: 'Không tìm thấy người chơi này để làm tộc trưởng' });
 
         const [insertResult] = await pool.query(
@@ -528,8 +534,8 @@ app.post('/api/clans/create', checkAuth, async (req, res) => {
         const clanId = insertResult.insertId;
         
         await pool.query(
-            'INSERT INTO clan_member (name, class_id, level, clan, point_clan, point_clan_week, type) VALUES (?, ?, 1, ?, 0, 0, 4)',
-            [main_name, player[0].class, clanId]
+            'INSERT INTO clan_member (name, class_id, level, clan, point_clan, point_clan_week, type) VALUES (?, ?, ?, ?, 0, 0, 4)',
+            [main_name, player[0].class, parseInt(player[0].level, 10) || 1, clanId]
         );
         
         // Update players clan
@@ -617,10 +623,16 @@ app.get('/api/clans/:id/members', checkAuth, async (req, res) => {
 
 // Xóa thành viên khỏi gia tộc
 app.post('/api/clans/remove-member', checkAuth, async (req, res) => {
-    const { id, member_name } = req.body;
+    const clanId = parseInt(req.body.id, 10);
+    const { member_name } = req.body;
+    if (!Number.isInteger(clanId) || !member_name) {
+        return res.status(400).json({ error: 'Thiếu thông tin gia tộc hoặc thành viên' });
+    }
     try {
-        await pool.query('DELETE FROM clan_member WHERE clan = ? AND name = ?', [id, member_name]);
-        await pool.query('UPDATE players SET clan = -1 WHERE name = ?', [member_name]);
+        await pool.query('DELETE FROM clan_member WHERE clan = ? AND name = ?', [clanId, member_name]);
+        await pool.query('UPDATE players SET clan = 0 WHERE name = ?', [member_name]);
+        await pool.query('UPDATE clan SET main_name = "" WHERE id = ? AND main_name = ?', [clanId, member_name]);
+        await pool.query('UPDATE clan SET assist_name = "" WHERE id = ? AND assist_name = ?', [clanId, member_name]);
         res.json({ success: true, message: `Đã đuổi ${member_name} khỏi gia tộc!` });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -629,21 +641,29 @@ app.post('/api/clans/remove-member', checkAuth, async (req, res) => {
 
 // Thêm thành viên vào gia tộc
 app.post('/api/clans/add-member', checkAuth, async (req, res) => {
-    const { id, member_name } = req.body;
+    const clanId = parseInt(req.body.id, 10);
+    const { member_name } = req.body;
+    if (!Number.isInteger(clanId) || !member_name) {
+        return res.status(400).json({ error: 'Thiếu thông tin gia tộc hoặc thành viên' });
+    }
     try {
-        const [player] = await pool.query('SELECT id, class, clan FROM players WHERE name = ?', [member_name]);
+        const [player] = await pool.query('SELECT id, class, clan, IFNULL(JSON_EXTRACT(data, "$.level"), 1) AS level FROM players WHERE name = ?', [member_name]);
         if (player.length === 0) return res.status(404).json({ error: `Không tìm thấy nhân vật ${member_name}` });
         
-        if (player[0].clan === id) {
+        const currentClan = Number(player[0].clan) || 0;
+        if (currentClan === clanId) {
             return res.status(400).json({ error: `Nhân vật ${member_name} đã ở trong gia tộc này rồi` });
         }
-        if (player[0].clan !== -1 && player[0].clan !== 0) {
+        if (currentClan > 0) {
             return res.status(400).json({ error: `Nhân vật ${member_name} đã nằm trong một gia tộc khác` });
         }
 
         // Type 0 is normal member
-        await pool.query('INSERT INTO clan_member (name, class_id, level, clan, point_clan, point_clan_week, type) VALUES (?, ?, 1, ?, 0, 0, 0)', [member_name, player[0].class, id]);
-        await pool.query('UPDATE players SET clan = ? WHERE name = ?', [id, member_name]);
+        await pool.query(
+            'INSERT INTO clan_member (name, class_id, level, clan, point_clan, point_clan_week, type) VALUES (?, ?, ?, ?, 0, 0, 0)',
+            [member_name, player[0].class, parseInt(player[0].level, 10) || 1, clanId]
+        );
+        await pool.query('UPDATE players SET clan = ? WHERE name = ?', [clanId, member_name]);
         
         res.json({ success: true, message: `Thêm ${member_name} vào Gia Tộc thành công!` });
     } catch (err) {
@@ -666,15 +686,18 @@ app.get('/api/giftcodes', checkAuth, async (req, res) => {
 // Tạo mới Giftcode
 app.post('/api/giftcodes', checkAuth, async (req, res) => {
     const { code, coin, gold, yen, items, type } = req.body;
-    if (!code) return res.status(400).json({ error: 'Mã Giftcode không được để trống' });
+    const trimmedCode = (code || '').trim();
+    if (trimmedCode.length < 4 || trimmedCode.length > 10) {
+        return res.status(400).json({ error: 'Mã Giftcode phải có chiều dài từ 4 đến 10 ký tự' });
+    }
     try {
-        const [existing] = await pool.query('SELECT id FROM gift_codes WHERE code = ?', [code]);
+        const [existing] = await pool.query('SELECT id FROM gift_codes WHERE code = ?', [trimmedCode]);
         if (existing.length > 0) return res.status(400).json({ error: 'Mã Giftcode đã tồn tại' });
 
         const itemsJson = items ? JSON.stringify(items) : '[]';
         await pool.query(
             'INSERT INTO gift_codes (code, server_id, coin, gold, yen, items, type, status, created_at) VALUES (?, 0, ?, ?, ?, ?, ?, 0, NOW())',
-            [code, parseInt(coin) || 0, parseInt(gold) || 0, parseInt(yen) || 0, itemsJson, parseInt(type) || 0]
+            [trimmedCode, parseInt(coin, 10) || 0, parseInt(gold, 10) || 0, parseInt(yen, 10) || 0, itemsJson, parseInt(type, 10) || 0]
         );
         res.json({ success: true, message: 'Tạo Giftcode thành công!' });
     } catch (err) {
@@ -686,15 +709,18 @@ app.post('/api/giftcodes', checkAuth, async (req, res) => {
 app.put('/api/giftcodes/:id', checkAuth, async (req, res) => {
     const { id } = req.params;
     const { code, coin, gold, yen, items, type } = req.body;
-    if (!code) return res.status(400).json({ error: 'Mã Giftcode không được để trống' });
+    const trimmedCode = (code || '').trim();
+    if (trimmedCode.length < 4 || trimmedCode.length > 10) {
+        return res.status(400).json({ error: 'Mã Giftcode phải có chiều dài từ 4 đến 10 ký tự' });
+    }
     try {
-        const [existing] = await pool.query('SELECT id FROM gift_codes WHERE code = ? AND id != ?', [code, id]);
+        const [existing] = await pool.query('SELECT id FROM gift_codes WHERE code = ? AND id != ?', [trimmedCode, id]);
         if (existing.length > 0) return res.status(400).json({ error: 'Mã Giftcode đã tồn tại ở mục khác' });
 
         const itemsJson = items ? JSON.stringify(items) : '[]';
         await pool.query(
             'UPDATE gift_codes SET code=?, coin=?, gold=?, yen=?, items=?, type=?, updated_at=NOW() WHERE id=?',
-            [code, parseInt(coin) || 0, parseInt(gold) || 0, parseInt(yen) || 0, itemsJson, parseInt(type) || 0, id]
+            [trimmedCode, parseInt(coin, 10) || 0, parseInt(gold, 10) || 0, parseInt(yen, 10) || 0, itemsJson, parseInt(type, 10) || 0, id]
         );
         res.json({ success: true, message: 'Cập nhật Giftcode thành công!' });
     } catch (err) {
@@ -731,16 +757,24 @@ app.post('/api/config', checkAuth, async (req, res) => {
     try {
         await fs.writeFile(CONFIG_PATH, content, 'utf-8');
         
-        // Gọi Docker API qua Unix Socket để restart game-server
+        // Không gọi Docker socket mặc định để tránh lộ quyền root host từ container web-admin
+        if (process.env.ALLOW_DOCKER_RESTART !== 'true') {
+            return res.json({
+                success: true,
+                restarted: false,
+                message: 'Đã lưu cấu hình! Chạy `docker compose restart game-server` để áp dụng.'
+            });
+        }
+        
         const options = {
             socketPath: '/var/run/docker.sock',
-            path: '/containers/nsokiss_game_server/restart?t=5', // timeout 5s
+            path: '/containers/nsokiss_game_server/restart?t=5',
             method: 'POST'
         };
         
         const dockerReq = http.request(options, (dockerRes) => {
             if (dockerRes.statusCode === 204) {
-                res.json({ success: true, message: 'Đã lưu cấu hình & Khởi động lại Server thành công!' });
+                res.json({ success: true, restarted: true, message: 'Đã lưu cấu hình & Khởi động lại Server thành công!' });
             } else {
                 let body = '';
                 dockerRes.on('data', chunk => body += chunk);
@@ -760,6 +794,10 @@ app.post('/api/config', checkAuth, async (req, res) => {
     }
 });
 
-app.listen(3000, () => {
-    console.log('Web Admin API Server running on port 3000');
-});
+if (require.main === module) {
+    app.listen(3000, () => {
+        console.log('Web Admin API Server running on port 3000');
+    });
+}
+
+module.exports = { hashPassword, timingSafeTokenEquals };

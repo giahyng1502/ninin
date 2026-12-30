@@ -563,7 +563,7 @@ public class Events {
 
     public static void matNaHo(Char p) {
         int indexBanhTet = p.getIndexItemByIdInBag(ItemName.BANH_TET);
-        if (indexBanhTet == -1 || p.bag[indexBanhTet] == null || p.bag[indexBanhTet].getQuantity() < 1) {
+        if (indexBanhTet == -1 || p.bag[indexBanhTet] == null || p.bag[indexBanhTet].getQuantity() < 20) {
             p.getService().npcChat(NpcName.TIEN_NU, "Bạn cần có đủ 20 chiếc bánh tét ");
             return;
         }

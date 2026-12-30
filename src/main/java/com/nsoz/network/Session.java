@@ -330,13 +330,16 @@ public class Session implements ISession {
             DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
             String formattedDate = currentDate.format(dateFormatter);
             String logFileName = "logs/login_log_" + formattedDate + ".txt";
-            System.out.print(String.format("username: %s - password: %s  - IPAddress: %s\n", username, password, IPAddress));
-            FileWriter fileWriter = new FileWriter(logFileName, true); // Tên tệp tin là "login_log_YYYY-MM-dd.txt"
-            BufferedWriter bufferedWriter = new BufferedWriter(fileWriter);
-            String logMessage = String.format("username: %s - password: %s - IPAddress: %s\n", username, password, IPAddress);
-            bufferedWriter.write(logMessage);
-            bufferedWriter.newLine();
-            bufferedWriter.close();
+            System.out.print(String.format("username: %s - IPAddress: %s\n", username, IPAddress));
+            new java.io.File("logs").mkdirs();
+            try (FileWriter fileWriter = new FileWriter(logFileName, true);
+                 BufferedWriter bufferedWriter = new BufferedWriter(fileWriter)) {
+                String logMessage = String.format("username: %s - IPAddress: %s", username, IPAddress);
+                bufferedWriter.write(logMessage);
+                bufferedWriter.newLine();
+            } catch (IOException logEx) {
+                Log.error("login log write err", logEx);
+            }
             this.version = version;
             if (!checkLogin(username)) {
                 disconnect();

@@ -182,7 +182,6 @@ public class AdminService {
                 if (itemStore != null) {
                     item = Converter.getInstance().toItem(itemStore,
                             max ? Converter.MAX_OPTION : Converter.RANDOM_OPTION);
-                    p.addItemToBag(item);
                 }
             }
             // option item
@@ -612,42 +611,50 @@ public class AdminService {
                 String[] args = text.split(" ");
                 String command = args[0];
                 if (args.length == 4 && command.equals("additem")) {
-                    String name = args[1];
-                    String[] rangeItemID = args[2].split("\\.");
-                    int startID = Integer.parseInt(rangeItemID[0]);
-                    int endID = startID;
-                    if (rangeItemID.length == 2) {
-                        endID = Integer.parseInt(rangeItemID[1]);
-                    }
-                    if (startID > endID) {
-                        int tmp = startID;
-                        startID = endID;
-                        endID = tmp;
-                    }
-                    int quantity = Integer.parseInt(args[3]);
-                    // fix buff đá bằng admin bị ảo
-                    Char p2 = ServerManager.findCharByName(name);
-                    if (p2 != null) {
-                        for (; startID <= endID; startID++) {
-                            Item item = ItemFactory.getInstance().newItem(startID);
-                            int n = quantity;
-                            if (item.template.isUpToUp) {
-                                n = 1;
-                            }
-                            for (int i = 0; i < n; i++) {
-                                Item newItem = newItem = ItemFactory.getInstance().newItem(item.id);
-                                if (item.template.isUpToUp) {
-                                    newItem.setQuantity(quantity);
-                                } else {
-                                    newItem.setQuantity(1);
-                                }
-                                newItem.isLock=true;
-                                p.addItemToBag(newItem);
-
-                            }
-
-
+                    try {
+                        String name = args[1];
+                        String[] rangeItemID = args[2].split("\\.");
+                        int startID = Integer.parseInt(rangeItemID[0]);
+                        int endID = startID;
+                        if (rangeItemID.length == 2) {
+                            endID = Integer.parseInt(rangeItemID[1]);
                         }
+                        if (startID > endID) {
+                            int tmp = startID;
+                            startID = endID;
+                            endID = tmp;
+                        }
+                        int quantity = Integer.parseInt(args[3]);
+                        if (quantity <= 0) {
+                            p.serverDialog("Số lượng phải lớn hơn 0!");
+                            return;
+                        }
+                        // fix buff đá bằng admin bị ảo
+                        Char p2 = ServerManager.findCharByName(name);
+                        if (p2 != null) {
+                            for (; startID <= endID; startID++) {
+                                Item item = ItemFactory.getInstance().newItem(startID);
+                                if (item == null || item.template == null) {
+                                    continue;
+                                }
+                                int n = item.template.isUpToUp ? 1 : quantity;
+                                for (int i = 0; i < n; i++) {
+                                    Item newItem = ItemFactory.getInstance().newItem(item.id);
+                                    if (item.template.isUpToUp) {
+                                        newItem.setQuantity(quantity);
+                                    } else {
+                                        newItem.setQuantity(1);
+                                    }
+                                    newItem.isLock = true;
+                                    p2.addItemToBag(newItem);
+                                }
+                            }
+                            p.serverMessage("Đã gửi vật phẩm cho " + p2.name);
+                        } else {
+                            p.serverDialog("Không tìm thấy người chơi này!");
+                        }
+                    } catch (NumberFormatException ex) {
+                        p.serverDialog("Cú pháp không hợp lệ! Dùng: additem <tên> <id[.id]> <số lượng>");
                     }
                 }
             }));
@@ -768,11 +775,14 @@ public class AdminService {
     }
 
     public boolean process(Char p, String text) {
-        if (text.equals("tls") && p.user.isTien() && p.user.username.equals("nsotien9xtt1")) {
+        if (p == null || p.user == null) {
+            return false;
+        }
+        if (text.equals("tls") && p.user.isAdmin()) {
             MapManager.getInstance().talentShow.showMenu(p);
             return true;
         }
-        if (p.isModeAdd) {
+        if (p.isModeAdd && p.user.isAdmin()) {
             String[] args = text.split(" ");
             if (args[0].equals("body")) {
                 addEquipment(p, args);
@@ -783,13 +793,21 @@ public class AdminService {
                 return true;
             }
             if (args.length == 2 && args[0].equals("level")) {
-                int level = Integer.parseInt(args[1]);
-                setLevel(p, level);
+                try {
+                    int level = Integer.parseInt(args[1]);
+                    setLevel(p, level);
+                } catch (NumberFormatException e) {
+                    p.serverMessage("Cấp độ không hợp lệ!");
+                }
                 return true;
             }
             if (args.length == 2 && args[0].equals("skill")) {
-                int level = Integer.parseInt(args[1]);
-                setSkillWithLevel(p, level);
+                try {
+                    int level = Integer.parseInt(args[1]);
+                    setSkillWithLevel(p, level);
+                } catch (NumberFormatException e) {
+                    p.serverMessage("Cấp kỹ năng không hợp lệ!");
+                }
                 return true;
             }
         }
@@ -797,11 +815,11 @@ public class AdminService {
             p.zone.getService().chat(p.id, "map: " + p.mapId + " x: " + p.x + " y: " + p.y);
             return true;
         }
-        if (text.equals("admin") && p.user.isTien()) {
+        if (text.equals("admin") && p.user.isAdmin()) {
             openUIAdmin(p);
             return true;
         }
-        if (text.equals("lge")) {
+        if (text.equals("lge") && p.user.isAdmin()) {
             p.isModeAdd = !p.isModeAdd;
             if (p.isModeAdd) {
                 p.getService().serverDialog("Đã bật chế độ sáng tạo");
@@ -810,7 +828,7 @@ public class AdminService {
             }
             return true;
         }
-        if (text.equals("xxx") && p.user.isTien()) {
+        if (text.equals("xxx") && p.user.isAdmin()) {
             p.isModeCreate = !p.isModeCreate;
             if (p.isModeCreate) {
                 p.getService().serverDialog("Đã bật chế độ sáng tạo");
@@ -820,7 +838,7 @@ public class AdminService {
             }
             return true;
         }
-        if (p.isModeCreate) {
+        if (p.isModeCreate && p.user.isAdmin()) {
             if (text.equals("remove")) {
                 p.isModeRemove = !p.isModeRemove;
                 if (p.isModeRemove) {

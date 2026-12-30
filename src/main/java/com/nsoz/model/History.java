@@ -98,29 +98,6 @@ public class History {
         if (userHistories.size() > 100000) {
             userHistories.clear();
         }
-//        UserHistory userHistory = new UserHistory(history.playerID, history.time);
-        return 0;
-    }
-
-    private static void subXu(int id) {
-        try {
-            Connection conn = getInstance().getConnection(UPDATE);
-            PreparedStatement stmt = conn.prepareStatement("UPDATE `players` SET `xu` = '-10' WHERE `id` = " + id + " LIMIT 1;");
-            int check = stmt.executeUpdate();
-//            System.out.println(check);
-            stmt.close();
-        } catch (SQLException e) {
-            Log.error("update() EXCEPTION: " + e.getMessage(), e);
-        }
-    }
-
-    private static int checkAccountLogin(UserHistory userHistory1) {
-        if (userHistories.contains(userHistory1)) {
-            subXu(userHistory1.getPlayerId());
-            return 1;
-        } else {
-            userHistories.add(userHistory1);
-        }
         return 0;
     }
 

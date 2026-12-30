@@ -327,7 +327,7 @@ public class TalentShow extends Zone {
     public void showMenu(Char _charz) {
         ArrayList<Menu> menus = _charz.menus;
         menus.clear();
-        if (_charz.user.isTien()) {
+        if (_charz.user.isAdmin()) {
             if (this.invited && !this.started) {
                 menus.add(new Menu(CMDMenu.EXECUTE, "Bắt đầu", () -> {
                     if (players.size() > 0) {

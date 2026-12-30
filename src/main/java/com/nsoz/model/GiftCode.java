@@ -30,7 +30,8 @@ public class GiftCode {
         return instance;
     }
 
-    public void use(Char player, String code) {
+    // ponytail: singleton lock serializes redemption to prevent giftcode dupe races
+    public synchronized void use(Char player, String code) {
         try {
             int lent = code.length();
             if (code.equals("") || lent < 4 || lent > 10) {

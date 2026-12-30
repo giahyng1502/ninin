@@ -25,6 +25,7 @@ import com.nsoz.socket.SocketIO;
 import com.nsoz.task.TaskOrder;
 import com.nsoz.util.Log;
 import com.nsoz.util.NinjaUtils;
+import com.nsoz.util.StringUtils;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.JSONValue;
@@ -64,7 +65,7 @@ public class User {
     public boolean isCleaned;
     public boolean isDuplicate;
     public int[] levelRewards = new int[5];
-    public int isTien = 0;
+    public int isAdmin = 0;
     public int role;
     public ArrayList<String> IPAddress;
     public boolean SVIP;
@@ -99,7 +100,7 @@ public class User {
                             "INSERT INTO `users`(`username`, `password`, `online`, `luong`) VALUES (?, ?, ?, ?);");
                     try {
                         stmt2.setString(1, rand);
-                        stmt2.setString(2, "kitakeyos");
+                        stmt2.setString(2, StringUtils.hashPassword("kitakeyos"));
                         stmt2.setInt(3, 0);
                         stmt2.setInt(4, 999);
                         stmt2.executeUpdate();
@@ -133,11 +134,18 @@ public class User {
             HashMap<String, Object> map = list.get(0);
             if (map != null) {
                 String passwordHash = (String) map.get("password");
-//                if (!StringUtils.checkPassword(passwordHash, password)) {
-//                    return null;
-//                }
-                if (!passwordHash.equals(password)) {
+                if (passwordHash == null || password == null) {
                     return null;
+                }
+                if (StringUtils.isPasswordHash(passwordHash)) {
+                    if (!StringUtils.checkPassword(passwordHash, password)) {
+                        return null;
+                    }
+                } else {
+                    if (!StringUtils.constantTimeEquals(passwordHash, password)) {
+                        return null;
+                    }
+                    upgradePasswordHash(((Number) map.get("id")).intValue(), password);
                 }
             }
             return map;
@@ -244,7 +252,8 @@ public class User {
                 this.rankDiamond = true;
             }
 
-            this.isTien = (int) map.get("isTien");
+            Object adminVal = map.containsKey("isAdmin") ? map.get("isAdmin") : map.get("isTien");
+            this.isAdmin = adminVal instanceof Number ? ((Number) adminVal).intValue() : 0;
             this.status = (int) map.get("status");
             this.activated = (int) map.get("activated");
 //            this.upDieEndMp = ((int)map.get("upDieEndMp"));
@@ -811,35 +820,46 @@ public class User {
 
     }
 
-    public boolean isTien() {
-        return this.isTien == 0 ? false : true;
+    public boolean isAdmin() {
+        return this.isAdmin != 0;
     }
 
+
+    private void upgradePasswordHash(int userId, String plaintext) {
+        try (PreparedStatement stmt = DbManager.getInstance().getConnection(DbManager.SAVE_DATA)
+                .prepareStatement("UPDATE `users` SET `password` = ? WHERE `id` = ? LIMIT 1;")) {
+            stmt.setString(1, StringUtils.hashPassword(plaintext));
+            stmt.setInt(2, userId);
+            stmt.executeUpdate();
+        } catch (Exception e) {
+            Log.error("upgradePasswordHash err for user " + userId + " (ensure users.password is VARCHAR(255))", e);
+        }
+    }
 
     public void lock() {
         this.lock("");
     }
 
     public void lock(String message) {
-        try {
-            PreparedStatement stmt = DbManager.getInstance().getConnection(DbManager.SAVE_DATA)
-                    .prepareStatement("UPDATE `users` SET `status` = 0 WHERE `id` = ? LIMIT 1;");
-            stmt.setInt(2, this.id);
+        try (PreparedStatement stmt = DbManager.getInstance().getConnection(DbManager.SAVE_DATA)
+                .prepareStatement("UPDATE `users` SET `status` = 1 WHERE `id` = ? LIMIT 1;")) {
+            stmt.setInt(1, this.id);
             stmt.executeUpdate();
             session.disconnect();
         } catch (Exception e) {
+            Log.error("lock() err", e);
         }
     }
 
     public void lock(int hours) {
-        try {
-            PreparedStatement stmt = DbManager.getInstance().getConnection(DbManager.SAVE_DATA)
-                    .prepareStatement("UPDATE `users` SET `ban_until` = ? WHERE `id` = ? LIMIT 1;");
-            stmt.setTimestamp(1, new Timestamp(System.currentTimeMillis() + hours * 60 * 60 * 1000));
+        try (PreparedStatement stmt = DbManager.getInstance().getConnection(DbManager.SAVE_DATA)
+                .prepareStatement("UPDATE `users` SET `ban_until` = ? WHERE `id` = ? LIMIT 1;")) {
+            stmt.setTimestamp(1, new Timestamp(System.currentTimeMillis() + hours * 3600000L));
             stmt.setInt(2, this.id);
             stmt.executeUpdate();
             session.disconnect();
         } catch (Exception e) {
+            Log.error("lock(hours) err", e);
         }
     }
 

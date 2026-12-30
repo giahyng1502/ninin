@@ -16,7 +16,7 @@ public class Trade {
         }
     }
 
-    public void closeUITrade() {
+    public synchronized void closeUITrade() {
         try {
             Char _char1 = traders[0].player;
             Char _char2 = traders[1].player;
@@ -47,7 +47,7 @@ public class Trade {
         }
     }
 
-    public void update() {
+    public synchronized void update() {
         try {
             if (!this.isFinish && traders[0].accept && traders[1].accept) {
                 Char _char1 = traders[0].player;
@@ -70,13 +70,13 @@ public class Trade {
                         error1 = "Hành trang của đối phương không đủ chỗ trống";
                         return;
                     }
-                    if (traders[0].coinTradeOrder > _char1.coin) {
+                    if (traders[0].coinTradeOrder < 0 || traders[0].coinTradeOrder > _char1.coin) {
                         isError = true;
                         error1 = "Bạn không đủ xu để giao dịch";
                         error2 = "Đối phương không đủ xu để giao dịch";
                         return;
                     }
-                    if (traders[1].coinTradeOrder > _char2.coin) {
+                    if (traders[1].coinTradeOrder < 0 || traders[1].coinTradeOrder > _char2.coin) {
                         isError = true;
                         error2 = "Bạn không đủ xu để giao dịch";
                         error1 = "Đối phương không đủ xu để giao dịch";
@@ -104,7 +104,8 @@ public class Trade {
                             int id = item.id;
                             int index = item.index;
                             int quantity = item.getQuantity();
-                            if (_char2.bag[index] == null || _char2.bag[index].id != id
+                            if (index < 0 || index >= _char2.bag.length
+                                    || _char2.bag[index] == null || _char2.bag[index].id != id
                                     || _char2.bag[index].getQuantity() != quantity || _char2.bag[index].isLock) {
                                 isError = true;
                                 error2 = "Vật phẩm ở ô " + (index + 1) + " không hợp lệ.";
@@ -119,7 +120,8 @@ public class Trade {
                             int id = item.id;
                             int index = item.index;
                             int quantity = item.getQuantity();
-                            if (_char1.bag[index] == null || _char1.bag[index].id != id
+                            if (index < 0 || index >= _char1.bag.length
+                                    || _char1.bag[index] == null || _char1.bag[index].id != id
                                     || _char1.bag[index].getQuantity() != quantity || _char1.bag[index].isLock) {
                                 isError = true;
                                 error1 = "Vật phẩm ở ô " + (index + 1) + " không hợp lệ.";

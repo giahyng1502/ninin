@@ -98,87 +98,95 @@ public class Stall {
                 p.serverDialog("Chưa kích hoạt - Source được share miễn phí tại: nsotien.com!");
                 return;
             }
-            Item item = find(id);
-            if (item != null) {
-                int price = item.getProductPrice();
-                if (p.coin < price) {
+            Item item;
+            int price;
+            synchronized (productList) {
+                item = find(id);
+                if (item == null) {
+                    p.serverDialog("Vật phẩm đã bán hoặc hết hạn");
+                    return;
+                }
+                price = item.getProductPrice();
+                if (price < 0 || p.coin < price) {
                     p.serverDialog("Không đủ xu!");
+                    return;
+                }
+                if (p.getSlotNull() == 0) {
+                    p.warningBagFull();
                     return;
                 }
                 if (item.template.isBlackListItem()) {
                     p.serverDialog("Không thể mua vật phẩm này.");
                     return;
                 }
-                String seller = item.getProductSeller();
                 item.setProductStatus(StallManager.STATUS_BOUGHT);
-                DbManager.getInstance().updateProduct(item);
-                item.setProductChanged(false);
+                productList.remove(item);
+            }
+            String seller = item.getProductSeller();
+            DbManager.getInstance().updateProduct(item);
+            item.setProductChanged(false);
 
-                History history = new History(this.id, History.SHINWA_MUA);
-                history.setPrice(price, 0, 0);
-                history.setBefore(p.coin, p.user.gold, p.yen);
-                p.addCoin(-price);
-                history.setAfter(p.coin, p.user.gold, p.yen);
-                history.addItem(item);
-                history.setTime(System.currentTimeMillis());
-                History.insert(history);
+            History history = new History(this.id, History.SHINWA_MUA);
+            history.setPrice(price, 0, 0);
+            history.setBefore(p.coin, p.user.gold, p.yen);
+            p.addCoin(-price);
+            history.setAfter(p.coin, p.user.gold, p.yen);
+            history.addItem(item);
+            history.setTime(System.currentTimeMillis());
+            History.insert(history);
 
-                p.addItemToBag(item);
-                remove(item);
-                addToSellList(item);
-                p.getService().endDlg(true);
+            p.addItemToBag(item);
+            addToSellList(item);
+            p.getService().endDlg(true);
 
-                price -= price / 100;
-                Char _char = Char.findCharByName(seller);
-                String text = "Bạn nhân được " + NinjaUtils.getCurrency(price) + " xu";
-                if (_char != null) {
-                    History history2 = new History(_char.id, History.SHINWA_BAN_DUOC);
-                    history2.setBefore(_char.coin, _char.user.gold, _char.yen);
-                    _char.addCoin(price);
-                    history2.setAfter(_char.coin, _char.user.gold, _char.yen);
-                    history2.addItem(item);
-                    history2.setTime(System.currentTimeMillis());
-                    History.insert(history2);
-                    _char.getService().showAlert("server", text);
-                } else {
-                    Connection conn = DbManager.getInstance().getConnection(DbManager.GAME);
-                    PreparedStatement stmt = conn.prepareStatement(
-                            "SELECT `players`.`id`,`players`.`xu`, `players`.`yen`, `users`.`luong` FROM `players`, `users` WHERE `players`.`user_id` = `users`.`id` AND `players`.`name` = ? AND `players`.`server_id` = ?",
-                            ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_READ_ONLY);
-                    try {
-                        stmt.setString(1, seller);
-                        stmt.setInt(2, Config.getInstance().getServerID());
-                        ResultSet res = stmt.executeQuery();
-                        if (res.first()) {
-                            int charId = res.getInt("id");
-                            DbManager.getInstance().addCoin(charId, price);
-                            DbManager.getInstance().updateMessage(charId, text);
-
-                            // ADD HISTORY
-                            History history2 = new History(charId, History.SHINWA_BAN_DUOC);
-                            int coin = res.getInt("xu");
-                            int yen = res.getInt("yen");
-                            int gold = res.getInt("luong");
-                            history2.setBefore(coin, gold, yen);
-                            coin += price;
-                            if (coin > 2000000000) {
-                                coin = 2000000000;
-                            }
-                            history2.setAfter(coin, gold, yen);
-                            history2.addItem(item);
-                            history2.setTime(System.currentTimeMillis());
-                            History.insert(history2);
-                            // END ADD HISTORY
-
-                        }
-                        res.close();
-
-                    } finally {
-                        stmt.close();
-                    }
-                }
+            price -= price / 100;
+            Char _char = Char.findCharByName(seller);
+            String text = "Bạn nhân được " + NinjaUtils.getCurrency(price) + " xu";
+            if (_char != null) {
+                History history2 = new History(_char.id, History.SHINWA_BAN_DUOC);
+                history2.setBefore(_char.coin, _char.user.gold, _char.yen);
+                _char.addCoin(price);
+                history2.setAfter(_char.coin, _char.user.gold, _char.yen);
+                history2.addItem(item);
+                history2.setTime(System.currentTimeMillis());
+                History.insert(history2);
+                _char.getService().showAlert("server", text);
             } else {
-                p.serverDialog("Vật phẩm đã bán hoặc hết hạn");
+                Connection conn = DbManager.getInstance().getConnection(DbManager.GAME);
+                PreparedStatement stmt = conn.prepareStatement(
+                        "SELECT `players`.`id`,`players`.`xu`, `players`.`yen`, `users`.`luong` FROM `players`, `users` WHERE `players`.`user_id` = `users`.`id` AND `players`.`name` = ? AND `players`.`server_id` = ?",
+                        ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_READ_ONLY);
+                try {
+                    stmt.setString(1, seller);
+                    stmt.setInt(2, Config.getInstance().getServerID());
+                    ResultSet res = stmt.executeQuery();
+                    if (res.first()) {
+                        int charId = res.getInt("id");
+                        DbManager.getInstance().addCoin(charId, price);
+                        DbManager.getInstance().updateMessage(charId, text);
+
+                        // ADD HISTORY
+                        History history2 = new History(charId, History.SHINWA_BAN_DUOC);
+                        long coin = res.getLong("xu");
+                        long yen = res.getLong("yen");
+                        int gold = res.getInt("luong");
+                        history2.setBefore(coin, gold, yen);
+                        coin += price;
+                        if (coin > 2000000000L) {
+                            coin = 2000000000L;
+                        }
+                        history2.setAfter(coin, gold, yen);
+                        history2.addItem(item);
+                        history2.setTime(System.currentTimeMillis());
+                        History.insert(history2);
+                        // END ADD HISTORY
+
+                    }
+                    res.close();
+
+                } finally {
+                    stmt.close();
+                }
             }
         } catch (SQLException e) {
             Log.error("buy stall err", e);

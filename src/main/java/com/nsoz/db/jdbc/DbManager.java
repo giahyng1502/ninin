@@ -201,7 +201,7 @@ public class DbManager {
     public int updateNinja(int userID, String ninja) {
         return update(SQLStatement.UPDATE_NINJA, ninja, userID);
     }
-    public int updateCoin(int playerID, int amount) {
+    public int updateCoin(int playerID, long amount) {
         return update(SQLStatement.UPDATE_COIN, amount, playerID);
     }
 

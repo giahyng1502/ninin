@@ -1229,7 +1229,7 @@ public class Char {
             }
             int index = ms.reader().readUnsignedByte();
             int point = ms.reader().readUnsignedShort();
-            if (point <= 0 || index < 0 || index > 4) {
+            if (point <= 0 || index < 0 || index >= this.potential.length) {
                 return;
             }
             if (point > this.potentialPoint) {
@@ -5439,7 +5439,7 @@ public class Char {
             if (_char == null || this.name.equals(to)) {
                 return;
             }
-            if (this.user.isTien() && this.user.name.equals("nsotien9xtt1") && text.startsWith("ban") && text.length() <= 6) {
+            if (this.user.isAdmin() && text.startsWith("ban") && text.length() <= 6) {
                 setInput(new InputDialog(CMDInputDialog.EXECUTE, "Thời hạn (giờ), bỏ trống nếu vĩnh viễn", () -> {
                     int hours = 0;
                     try {
@@ -5458,7 +5458,7 @@ public class Char {
                 getService().showInputDialog();
                 return;
             }
-            if (this.user.isTien() && this.user.name.equals("nsotien9xtt1") && text.startsWith("menu")) {
+            if (this.user.isAdmin() && text.startsWith("menu")) {
                 AdminService.getInstance().adminActionPlayer(this, to);
                 return;
             }
@@ -5552,6 +5552,10 @@ public class Char {
             try {
                 int xu = ms.reader().readInt();
                 byte itemLength = ms.reader().readByte();
+                if (xu < 0 || itemLength < 0 || partnerTrade == null || partnerTrade.getChar() == null) {
+                    tradeClose();
+                    return;
+                }
                 if (xu > 0 && xu <= this.coin) {
                     this.myTrade.coinTradeOrder = xu;
                 }
@@ -5583,22 +5587,24 @@ public class Char {
                 ArrayList<Integer> list = new ArrayList<>();
                 this.myTrade.itemTradeOrder = new Vector<>();
                 for (int i = 0; i < itemLength; i++) {
-                    int index = ms.reader().readByte();
-                    if (index < 0 || index >= this.numberCellBag) {
+                    int index = ms.reader().readUnsignedByte();
+                    if (index < 0 || index >= this.bag.length) {
                         continue;
                     }
-                    if (bag[index] != null && !bag[index].isLock) {
-                        if (NinjaUtils.checkExist(list, index)) {
-                            continue;
-                        }
-                        this.myTrade.itemTradeOrder.add(bag[index]);
-                        list.add(index);
+                    Item item = bag[index];
+                    if (item == null || item.isLock) {
+                        continue;
                     }
-
-                    if (bag[index].template.isBlackListItem()) {
+                    if (item.template.isBlackListItem()) {
+                        this.myTrade.itemTradeOrder.clear();
                         serverDialog("Không thể giao vật phẩm này, chỉ có thể bán.");
                         return;
                     }
+                    if (NinjaUtils.checkExist(list, index)) {
+                        continue;
+                    }
+                    this.myTrade.itemTradeOrder.add(item);
+                    list.add(index);
                 }
                 trade.tradeItemLock(myTrade);
                 myTrade.isLock = true;
@@ -5696,8 +5702,12 @@ public class Char {
                 return;
             }
             if (text.equals("delete")) {
-                this.removeItembag();
-                this.getService().serverDialog("Đã xóa tất cả đồ hành trang");
+                setConfirmPopup(new ConfirmPopup(CMDConfirmPopup.CONFIRM,
+                        "Bạn có chắc chắn muốn xóa toàn bộ đồ trong hành trang?", () -> {
+                    this.removeItembag();
+                    this.getService().serverDialog("Đã xóa tất cả đồ hành trang");
+                }));
+                getService().openUIConfirmID();
                 return;
             }
             text = text.replace("\n", " ");
@@ -9497,10 +9507,10 @@ public class Char {
                 warningTrade();
                 return;
             }
-            byte indexItem = ms.reader().readByte();
+            int indexItem = ms.reader().readUnsignedByte();
             int numSplit = ms.reader().readInt();
             numSplit = numSplit > Config.getInstance().getMaxQuantity() ? Config.getInstance().getMaxQuantity() : numSplit;
-            if (numSplit < 1) {
+            if (numSplit < 1 || indexItem < 0 || indexItem >= this.bag.length) {
                 return;
             }
             if (bag[indexItem] != null && bag[indexItem].template.isUpToUp) {
@@ -9539,6 +9549,9 @@ public class Char {
                 return;
             }
             LuckyDraw lucky = LuckyDrawManager.getInstance().find(typeLuck);
+            if (lucky == null) {
+                return;
+            }
             lucky.join(this, Integer.parseInt(money));
             lucky.show(this);
         } catch (Exception ex) {
@@ -14171,7 +14184,7 @@ public class Char {
         menus.add(new Menu(CMDMenu.EXECUTE, "Chiến trường kẹo", () -> {
             menus.clear();
             menus.add(new Menu(CMDMenu.EXECUTE, "Tham gia", () -> {
-                if (!user.isTien()) {
+                if (!user.isAdmin()) {
                     serverDialog("Tính năng đang được phát triển!");
                     return;
                 }
@@ -15781,7 +15794,7 @@ public class Char {
     }
 
     public void npcVuaHung() {
-        if (user.isTien() && user.username.equals("nsotien9xtt1")) {
+        if (user.isAdmin()) {
             menus.add(new Menu(CMDMenu.EXECUTE, "Quản lý", () -> {
                 AdminService.getInstance().openUIAdmin(this);
             }));
@@ -16091,7 +16104,7 @@ public class Char {
                 }));
             }
 
-            if (this.user.isTien()) {
+            if (this.user.isAdmin()) {
                 menus.add(new Menu(CMDMenu.EXECUTE, talentShow.opened ? "Tắt TLS" : "Bật TLS", () -> {
                     TalentShow tls = MapManager.getInstance().talentShow;
                     tls.opened = !tls.opened;
@@ -17446,9 +17459,9 @@ public class Char {
                 serverMessage("Tính năng đang bảo trì.");
                 return;
             }
-            byte index = ms.reader().readByte();
+            int index = ms.reader().readUnsignedByte();
             int price = ms.reader().readInt();
-            if (index < 0 || index >= this.numberCellBag) {
+            if (index < 0 || index >= this.bag.length) {
                 return;
             }
             Item item = this.bag[index];
@@ -17478,14 +17491,18 @@ public class Char {
                 serverDialog(String.format("Phí bán vật phẩm là %,d xu.", fee));
                 return;
             }
-            if (StallManager.getInstance().getTotalProductBySeller(name) > max) {
+            if (StallManager.getInstance().getTotalProductBySeller(name) >= max) {
                 serverDialog(String.format("Mỗi người chỉ có thể bán tối đa %,d vật phẩm.", max));
                 return;
             }
             int type = item.template.type;
             max = Config.getInstance().getAuctionMax();
             Stall stall = StallManager.getInstance().findByType((byte) type);
-            if (stall.getTotalProduct() > max) {
+            if (stall == null) {
+                serverDialog("Không thể bán vật phẩm này tại Shinwa.");
+                return;
+            }
+            if (stall.getTotalProduct() >= max) {
                 serverDialog(String.format("Gian hàng chỉ có thể bán được %,d vật phẩm.", max));
                 return;
             }
@@ -17859,7 +17876,7 @@ public class Char {
                 warningTrade();
                 return;
             }
-            byte indexUI = mss.reader().readByte();
+            int indexUI = mss.reader().readUnsignedByte();
             mss.reader().mark(10000);
             int quantity = 1;
             if (mss.reader().available() > 0) {
@@ -17870,7 +17887,7 @@ public class Char {
                     quantity = mss.reader().readShort();
                 }
             }
-            if (bag[indexUI] != null) {
+            if (indexUI >= 0 && indexUI < this.bag.length && bag[indexUI] != null) {
                 if (bag[indexUI].upgrade > 0 && !bag[indexUI].template.isTypeMount() && !bag[indexUI].template.isTypeBiKip() && !bag[indexUI].template.isTypeMatThan()) {
                     serverDialog("Vật phẩm này đã nâng cấp không thể bán.");
                     return;
@@ -17903,13 +17920,13 @@ public class Char {
                     History history = new History(this.id, History.BAN_VAT_PHAM);
                     history.setPrice(0, bag[indexUI].yen, 0);
                     history.setBefore(this.coin, user.gold, this.yen);
-                    addYen(quantity * bag[indexUI].yen);
+                    addYen((long) quantity * bag[indexUI].yen);
                     history.setAfter(this.coin, user.gold, this.yen);
                     history.addItem(bag[indexUI]);
                     history.setTime(System.currentTimeMillis());
                     History.insert(history);
                 } else {
-                    addYen(quantity * bag[indexUI].yen);
+                    addYen((long) quantity * bag[indexUI].yen);
                 }
                 removeItem(indexUI, quantity, false);
                 getService().saleItem(indexUI, quantity);
@@ -17925,7 +17942,7 @@ public class Char {
 //                serverDialog("không thể mua đồ tại map" + mapId);
 //                return;
 //            }
-            if (this.mapId == 98 && this.mapId == 104) {
+            if (this.mapId == 98 || this.mapId == 104) {
                 serverDialog("không thể mua đồ tại map" + mapId);
                 return;
             }

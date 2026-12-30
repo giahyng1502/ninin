@@ -9168,19 +9168,19 @@ DROP TABLE IF EXISTS `users`;
 CREATE TABLE IF NOT EXISTS `users` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL,
-  `password` char(30) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL,
+  `password` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL,
   `otp` int(6) DEFAULT NULL,
   `sodienthoai` varchar(250) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
   `activated` int(4) NOT NULL DEFAULT 1,
-  `ninja` varchar(5000) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '''''''''''''''[]''''''''''''''',
+  `ninja` varchar(5000) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '[]',
   `luong` int(11) NOT NULL DEFAULT 0,
   `amount_unpaid` int(11) NOT NULL DEFAULT 0,
-  `coin` varchar(50) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '''''''''''''''0''''''''''''''',
+  `coin` varchar(50) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL DEFAULT '0',
   `status` int(11) DEFAULT 0,
   `online` tinyint(4) NOT NULL DEFAULT 0,
-  `isTien` int(4) NOT NULL DEFAULT 0,
+  `isAdmin` int(4) NOT NULL DEFAULT 0,
   `gift` int(11) NOT NULL DEFAULT 0,
-  `level` varchar(250) NOT NULL DEFAULT '''member''',
+  `level` varchar(250) NOT NULL DEFAULT 'member',
   `passc2admin` varchar(250) DEFAULT NULL,
   `ip_web` varchar(250) DEFAULT NULL,
   `rewardtop` int(11) NOT NULL DEFAULT 0,
@@ -9214,8 +9214,8 @@ CREATE TABLE IF NOT EXISTS `users` (
 
 -- Dumping data for table nsotien_0.users: ~1 rows (approximately)
 DELETE FROM `users`;
-INSERT INTO `users` (`id`, `username`, `password`, `otp`, `sodienthoai`, `activated`, `ninja`, `luong`, `amount_unpaid`, `coin`, `status`, `online`, `isTien`, `gift`, `level`, `passc2admin`, `ip_web`, `rewardtop`, `ip_address`, `tongnap`, `tongthang`, `nap`, `coin_old`, `lock`, `nickname`, `clanTerritoryId`, `topsk`, `email`, `nhomkhachhang`, `ngaythamgia`, `admin_web`, `ddhn`, `tanthu`, `timeLogin`, `last_attendance_at`, `level_reward`, `role`, `ban_until`, `tokenlog`, `createkich`, `createtime`, `total_money`, `total`) VALUES
-	(1, 'admin', '123', 111111544, '05546565664344', 1, '["admin"]', 21740, 0, '88949000', 0, 0, 1, 1, 'admin', '8d310965548bbc809d80bd8bd020719c', '58.187.229.228', 0, '["127.0.0.1","171.224.181.217","171.224.181.8","222.255.214.191","116.104.200.46","171.224.179.229","171.224.181.16","171.224.179.128","171.224.178.97","171.224.177.136","171.224.180.86","171.224.181.1","171.224.181.73","171.224.179.161","171.237.116.250","171.224.180.71","171.224.178.153","171.224.180.198","171.224.181.254","118.69.7.172","42.113.145.218"]', 0, 0, 0, 0, 0, NULL, -1, 0, NULL, '', '', 0, 0, 0, '0', 1705721820547, '[1,1,0,0,0]', NULL, NULL, 'e0e31cab25eccb2dcdbbecc093b2431aa9696cae0a1ee9c7a0', '2023-10-27 17:47:35', NULL, 0, 8000);
+INSERT INTO `users` (`id`, `username`, `password`, `otp`, `sodienthoai`, `activated`, `ninja`, `luong`, `amount_unpaid`, `coin`, `status`, `online`, `isAdmin`, `gift`, `level`, `passc2admin`, `ip_web`, `rewardtop`, `ip_address`, `tongnap`, `tongthang`, `nap`, `coin_old`, `lock`, `nickname`, `clanTerritoryId`, `topsk`, `email`, `nhomkhachhang`, `ngaythamgia`, `admin_web`, `ddhn`, `tanthu`, `timeLogin`, `last_attendance_at`, `level_reward`, `role`, `ban_until`, `tokenlog`, `createkich`, `createtime`, `total_money`, `total`) VALUES
+	(1, 'admin', '$pbkdf2-sha256$100000$WTnjFmtFaO/YsJcFvotydQ==$8Xt4uwtpsvdIcHpjSgW3x+W00LZeSR7hYPeCow/ebKI=', 111111544, '05546565664344', 1, '["admin"]', 21740, 0, '88949000', 0, 0, 1, 1, 'admin', '8d310965548bbc809d80bd8bd020719c', '58.187.229.228', 0, '["127.0.0.1","171.224.181.217","171.224.181.8","222.255.214.191","116.104.200.46","171.224.179.229","171.224.181.16","171.224.179.128","171.224.178.97","171.224.177.136","171.224.180.86","171.224.181.1","171.224.181.73","171.224.179.161","171.237.116.250","171.224.180.71","171.224.178.153","171.224.180.198","171.224.181.254","118.69.7.172","42.113.145.218"]', 0, 0, 0, 0, 0, NULL, -1, 0, NULL, '', '', 0, 0, 0, '0', 1705721820547, '[1,1,0,0,0]', NULL, NULL, 'e0e31cab25eccb2dcdbbecc093b2431aa9696cae0a1ee9c7a0', '2023-10-27 17:47:35', NULL, 0, 8000);
 
 -- Dumping structure for table nsotien_0.user_logs
 DROP TABLE IF EXISTS `user_logs`;

@@ -332,14 +332,14 @@ public class Halloween extends Event {
         p.menus.add(new Menu(CMDMenu.EXECUTE, "Top sự kiện", () -> {
             p.menus.clear();
             p.menus.add(new Menu(CMDMenu.EXECUTE, "Bxh hộp ma quỷ", () -> {
-                if (p.user.isTien()) {
+                if (p.user.isAdmin()) {
                     viewTop(p, TOP_DEVIL_BOX, "Top hộp ma quỷ", "%d. %s đã mở %s hộp ma quỷ");
                 } else {
                     viewTop(p, TOP_DEVIL_BOX, "Top hộp ma quỷ", "%d. %s ");
                 }
             }));
             p.menus.add(new Menu(CMDMenu.EXECUTE, "Bxh kẹo táo", () -> {
-                if (p.user.isTien()) {
+                if (p.user.isAdmin()) {
                     viewTop(p, TOP_KEO_TAO, "Top kẹo táo", "%d. %s đã mở %s kẹo táo");
                 } else {
                 viewTop(p, TOP_KEO_TAO, "Top kẹo táo", "%d. %s ");

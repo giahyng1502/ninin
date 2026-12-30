@@ -1,12 +1,10 @@
-version: '3.8'
-
 services:
   mysql:
     image: mariadb:10.11
     container_name: nsokiss_mysql
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: nsokiss
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: nsotien_0
     command: --sql-mode=""
     ports:
       - "3306:3306"
@@ -17,9 +15,11 @@ services:
   mongodb:
     image: mongo:4.4
     container_name: nsokiss_mongodb
+    profiles:
+      - mongo
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: rootpassword
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-rootpassword}
     ports:
       - "27017:27017"
     volumes:
@@ -32,7 +32,6 @@ services:
       - "14444:14444"
     depends_on:
       - mysql
-      - mongodb
     restart: always
     volumes:
       - ./Data:/app/Data
@@ -58,13 +57,13 @@ services:
     environment:
       DB_HOST: mysql
       DB_USER: root
-      DB_PASSWORD: rootpassword
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
       DB_NAME: nsotien_0
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?Set ADMIN_API_TOKEN in .env}
     depends_on:
       - mysql
     volumes:
       - ./config.properties:/usr/src/app/config.properties
-      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   mysql_data:

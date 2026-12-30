@@ -566,11 +566,15 @@ public class Controller implements IMessageHandler {
                         }
                         break;
 
-                    case CMD.INVITE_CLANDUN: //
-                        _char.inviteTerritory(mss);
+                    case CMD.INVITE_CLANDUN:
+                        if (_char != null) {
+                            _char.inviteTerritory(mss);
+                        }
                         break;
                     case CMD.CLAN_USE_ITEM:
-                        _char.clanUseItem(mss);
+                        if (_char != null) {
+                            _char.clanUseItem(mss);
+                        }
                         break;
 
                     case CMD.CONVERT_UPGRADE:

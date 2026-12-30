@@ -4,6 +4,15 @@
         let playerPage = 1;
         let mapDict = {};
 
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         // Load Maps on init
         async function loadMaps() {
             try {
@@ -11,21 +20,26 @@
                 res.forEach(m => mapDict[m.id] = m.name);
             } catch(e) {}
         }
-        loadMaps();
+
+        function initAdminData() {
+            loadMaps();
+            loadStats();
+            loadItemDict();
+        }
 
         // Init
         if (currentToken) {
             document.getElementById('authOverlay').style.display = 'none';
-            loadStats();
+            initAdminData();
         }
 
         function login() {
-            const tk = document.getElementById('adminPassword').value;
+            const tk = document.getElementById('adminPassword').value.trim();
             if(!tk) return;
             currentToken = tk;
             localStorage.setItem('nso_admin_token', tk);
             document.getElementById('authOverlay').style.display = 'none';
-            loadStats();
+            initAdminData();
         }
 
         function logout() {
@@ -73,6 +87,7 @@
             if(id === 'users') loadUsers();
             if(id === 'dashboard') loadStats();
             if(id === 'players') loadPlayers();
+            if(id === 'clans') loadClans();
             if(id === 'items') searchItems();
             if(id === 'giftcodes') loadGiftcodes();
             if(id === 'settings') loadConfig();
@@ -89,29 +104,41 @@
         }
 
         // Users
+        window.usersList = [];
+        function openBuffMoneyModalSafe(id) {
+            const u = window.usersList.find(x => x.id === id);
+            if (u) openBuffMoneyModal(u.id, u.username);
+        }
+
         async function loadUsers() {
             const tbody = document.getElementById('usersTableBody');
             tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center">Đang tải...</td></tr>';
             try {
                 const users = await apiCall('/users');
+                window.usersList = users;
                 tbody.innerHTML = '';
                 users.forEach(u => {
                     const statusBadge = u.status === 1 ? '<span class="px-2 py-1 bg-red-500/20 text-red-400 rounded text-xs border border-red-500/30">Bị Khoá</span>' : '<span class="px-2 py-1 bg-green-500/20 text-green-400 rounded text-xs border border-green-500/30">Bình thường</span>';
                     tbody.innerHTML += `
                         <tr class="hover:bg-dark-700/50 transition-colors">
-                            <td class="p-4">${u.id}</td>
-                            <td class="p-4 font-bold text-blue-400">${u.username}</td>
-                            <td class="p-4 text-yellow-400 font-semibold">${u.luong.toLocaleString()}</td>
-                            <td class="p-4 text-gray-300 font-semibold">${u.coin.toLocaleString()}</td>
+                            <td class="p-4">${Number(u.id)}</td>
+                            <td class="p-4 font-bold text-blue-400">${escapeHtml(u.username)}</td>
+                            <td class="p-4 text-yellow-400 font-semibold">${Number(u.luong || 0).toLocaleString()}</td>
+                            <td class="p-4 text-gray-300 font-semibold">${Number(u.coin || 0).toLocaleString()}</td>
                             <td class="p-4">${statusBadge}</td>
                             <td class="p-4 text-right space-x-2">
-                                <button onclick="unstuckUser(${u.id})" class="text-yellow-400 hover:text-yellow-300 p-2 text-sm bg-yellow-500/10 rounded border border-yellow-500/20" title="Kích kẹt tài khoản"><i class="fas fa-bolt"></i></button>
-                                <button onclick="openBuffMoneyModal(${u.id}, '${u.username}')" class="text-blue-400 hover:text-blue-300 p-2 text-sm bg-blue-500/10 rounded border border-blue-500/20"><i class="fas fa-coins"></i> Buff</button>
+                                <button onclick="unstuckUser(${Number(u.id)})" class="text-yellow-400 hover:text-yellow-300 p-2 text-sm bg-yellow-500/10 rounded border border-yellow-500/20" title="Kích kẹt tài khoản"><i class="fas fa-bolt"></i></button>
+                                <button onclick="openBuffMoneyModalSafe(${Number(u.id)})" class="text-blue-400 hover:text-blue-300 p-2 text-sm bg-blue-500/10 rounded border border-blue-500/20"><i class="fas fa-coins"></i> Buff</button>
                             </td>
                         </tr>
                     `;
                 });
             } catch(e) {}
+        }
+
+        function openPlayerModalSafe(id) {
+            const p = (window.playersList || []).find(x => x.id === id);
+            if (p) openPlayerModal(p.id, p.name);
         }
 
         // Players
@@ -139,20 +166,20 @@
                     
                     tbody.innerHTML += `
                         <tr class="hover:bg-dark-700/50 transition-colors">
-                            <td class="p-4">${p.id}</td>
-                            <td class="p-4 font-bold text-purple-400">${p.name} <br><span class="text-xs text-gray-500 font-normal">(Túi: ${p.bagCount} món)</span></td>
-                            <td class="p-4 text-gray-400">${p.username}</td>
+                            <td class="p-4">${Number(p.id)}</td>
+                            <td class="p-4 font-bold text-purple-400">${escapeHtml(p.name)} <br><span class="text-xs text-gray-500 font-normal">(Túi: ${Number(p.bagCount)} món)</span></td>
+                            <td class="p-4 text-gray-400">${escapeHtml(p.username)}</td>
                             <td class="p-4">
-                                <div class="text-yellow-400 font-semibold text-sm">Xu: ${p.xu.toLocaleString()}</div>
-                                <div class="text-gray-300 font-semibold text-sm">Yên: ${p.yen.toLocaleString()}</div>
+                                <div class="text-yellow-400 font-semibold text-sm">Xu: ${Number(p.xu || 0).toLocaleString()}</div>
+                                <div class="text-gray-300 font-semibold text-sm">Yên: ${Number(p.yen || 0).toLocaleString()}</div>
                             </td>
                             <td class="p-4">
-                                <div class="font-bold">Lv.${p.level} <span class="text-xs font-normal text-gray-400">(Phái: ${p.class})</span></div>
-                                <div class="text-xs text-green-400 mt-1"><i class="fas fa-map-marker-alt mr-1"></i> ${mapName}</div>
+                                <div class="font-bold">Lv.${Number(p.level || 0)} <span class="text-xs font-normal text-gray-400">(Phái: ${Number(p.class || 0)})</span></div>
+                                <div class="text-xs text-green-400 mt-1"><i class="fas fa-map-marker-alt mr-1"></i> ${escapeHtml(mapName)}</div>
                             </td>
                             <td class="p-4 text-right whitespace-nowrap">
-                                <button onclick="openTaskModalSafe(${p.id})" class="bg-pink-900/40 hover:bg-pink-900/80 text-pink-400 px-3 py-2 rounded transition-colors mr-2" title="Sửa Nhiệm Vụ"><i class="fas fa-flag"></i></button>
-                                <button onclick="openPlayerModal(${p.id}, '${p.name}')" class="bg-purple-600/20 text-purple-400 hover:bg-purple-600/40 border border-purple-500/30 px-3 py-1 rounded transition-colors"><i class="fas fa-magic mr-1"></i> Quản Lý</button>
+                                <button onclick="openTaskModalSafe(${Number(p.id)})" class="bg-pink-900/40 hover:bg-pink-900/80 text-pink-400 px-3 py-2 rounded transition-colors mr-2" title="Sửa Nhiệm Vụ"><i class="fas fa-flag"></i></button>
+                                <button onclick="openPlayerModalSafe(${Number(p.id)})" class="bg-purple-600/20 text-purple-400 hover:bg-purple-600/40 border border-purple-500/30 px-3 py-1 rounded transition-colors"><i class="fas fa-magic mr-1"></i> Quản Lý</button>
                             </td>
                         </tr>
                     `;
@@ -429,6 +456,12 @@
         // --- Items & Giftcodes APIs ---
 
         let currentItemPage = 1;
+        window.itemsList = [];
+
+        function openGiftItemModalSafe(id) {
+            const it = window.itemsList.find(x => x.id === id);
+            if (it) openGiftItemModal(it.id, it.name);
+        }
 
         async function searchItems(page = 1) {
             currentItemPage = page;
@@ -438,6 +471,7 @@
             tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500">Đang tải...</td></tr>';
             try {
                 const res = await apiCall(`/items?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&page=${page}&limit=50`);
+                window.itemsList = res.data || [];
                 tbody.innerHTML = '';
                 if(res.data.length === 0) {
                     tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500">Không tìm thấy vật phẩm</td></tr>';
@@ -446,11 +480,11 @@
                 }
                 res.data.forEach(i => {
                     tbody.innerHTML += `
-                        <tr class="hover:bg-dark-700/50 transition-colors group cursor-pointer" onclick="openGiftItemModal(${i.id}, '${i.name.replace(/'/g, "\\'")}')">
-                            <td class="p-4 font-mono font-bold text-yellow-400" title="Nhấn để Tặng Đồ">${i.id} <i class="fas fa-gift opacity-0 group-hover:opacity-100 text-xs ml-1 transition-opacity"></i></td>
-                            <td class="p-4 font-semibold text-white">${i.name}</td>
-                            <td class="p-4 text-gray-400">Lv.${i.level}</td>
-                            <td class="p-4 text-gray-400 text-sm break-words">${i.description}</td>
+                        <tr class="hover:bg-dark-700/50 transition-colors group cursor-pointer" onclick="openGiftItemModalSafe(${Number(i.id)})">
+                            <td class="p-4 font-mono font-bold text-yellow-400" title="Nhấn để Tặng Đồ">${Number(i.id)} <i class="fas fa-gift opacity-0 group-hover:opacity-100 text-xs ml-1 transition-opacity"></i></td>
+                            <td class="p-4 font-semibold text-white">${escapeHtml(i.name)}</td>
+                            <td class="p-4 text-gray-400">Lv.${Number(i.level || 0)}</td>
+                            <td class="p-4 text-gray-400 text-sm break-words">${escapeHtml(i.description)}</td>
                         </tr>
                     `;
                 });
@@ -517,15 +551,15 @@
                 
                 tbody.innerHTML = clans.map(c => `
                     <tr class="hover:bg-dark-700 transition-colors">
-                        <td class="p-4 font-mono text-gray-400">#${c.id}</td>
-                        <td class="p-4 font-bold text-orange-400">${c.name}</td>
-                        <td class="p-4 text-gray-300">${c.main_name}</td>
-                        <td class="p-4 text-gray-400">${c.assist_name || '-'}</td>
-                        <td class="p-4"><span class="bg-gray-700 text-white px-2 py-1 rounded text-xs font-bold">Lv ${c.level}</span></td>
+                        <td class="p-4 font-mono text-gray-400">#${Number(c.id)}</td>
+                        <td class="p-4 font-bold text-orange-400">${escapeHtml(c.name)}</td>
+                        <td class="p-4 text-gray-300">${escapeHtml(c.main_name)}</td>
+                        <td class="p-4 text-gray-400">${escapeHtml(c.assist_name || '-')}</td>
+                        <td class="p-4"><span class="bg-gray-700 text-white px-2 py-1 rounded text-xs font-bold">Lv ${Number(c.level || 1)}</span></td>
                         <td class="p-4 text-right space-x-2">
-                            <button onclick="openClanMembersModal(${c.id})" class="text-indigo-400 hover:text-indigo-300 p-2" title="Danh sách thành viên"><i class="fas fa-users"></i></button>
-                            <button onclick="openUpdateClanModal(${c.id})" class="text-blue-400 hover:text-blue-300 p-2" title="Sửa thông tin"><i class="fas fa-edit"></i></button>
-                            <button onclick="openAddMemberModal(${c.id})" class="text-green-400 hover:text-green-300 p-2" title="Thêm thành viên"><i class="fas fa-user-plus"></i></button>
+                            <button onclick="openClanMembersModal(${Number(c.id)})" class="text-indigo-400 hover:text-indigo-300 p-2" title="Danh sách thành viên"><i class="fas fa-users"></i></button>
+                            <button onclick="openUpdateClanModal(${Number(c.id)})" class="text-blue-400 hover:text-blue-300 p-2" title="Sửa thông tin"><i class="fas fa-edit"></i></button>
+                            <button onclick="openAddMemberModal(${Number(c.id)})" class="text-green-400 hover:text-green-300 p-2" title="Thêm thành viên"><i class="fas fa-user-plus"></i></button>
                         </td>
                     </tr>
                 `).join('');
@@ -576,15 +610,15 @@
                 title: 'Cập nhật Gia Tộc',
                 html: `
                     <div class="mb-2 text-left text-sm text-gray-400">Tên Gia Tộc mới (để trống nếu giữ nguyên):</div>
-                    <input id="swal-clan-name" class="swal2-input" value="${clan.name}">
+                    <input id="swal-clan-name" class="swal2-input" value="${escapeHtml(clan.name)}">
                     <div class="mb-2 mt-4 text-left text-sm text-gray-400">Mô tả / Thông báo:</div>
-                    <textarea id="swal-clan-alert" class="swal2-textarea" style="margin-top: 0">${clan.alert || ''}</textarea>
+                    <textarea id="swal-clan-alert" class="swal2-textarea" style="margin-top: 0">${escapeHtml(clan.alert || '')}</textarea>
                     <div class="mb-2 mt-4 text-left text-sm text-gray-400">Level:</div>
-                    <input id="swal-clan-level" type="number" class="swal2-input" value="${clan.level}">
+                    <input id="swal-clan-level" type="number" class="swal2-input" value="${Number(clan.level || 1)}">
                     <div class="mb-2 mt-4 text-left text-sm text-gray-400">Tên Tộc Trưởng mới (để trống nếu giữ nguyên):</div>
-                    <input id="swal-clan-main" class="swal2-input" value="${clan.main_name}">
+                    <input id="swal-clan-main" class="swal2-input" value="${escapeHtml(clan.main_name)}">
                     <div class="mb-2 mt-4 text-left text-sm text-gray-400">Tên Phó Tộc mới:</div>
-                    <input id="swal-clan-assist" class="swal2-input" value="${clan.assist_name || ''}">
+                    <input id="swal-clan-assist" class="swal2-input" value="${escapeHtml(clan.assist_name || '')}">
                 `,
                 focusConfirm: false,
                 background: '#1f2937',
@@ -615,15 +649,22 @@
             });
         }
 
+        window.clanMembersList = [];
+        window.removeClanMemberByIdx = function(id, idx) {
+            const m = window.clanMembersList[idx];
+            if (m) window.removeClanMember(id, m.name);
+        };
+
         async function openClanMembersModal(id) {
             try {
                 const members = await apiCall('/clans/' + id + '/members');
+                window.clanMembersList = members;
                 let html = '<div class="overflow-y-auto max-h-64 mt-4"><table class="w-full text-left text-sm text-gray-300"><thead><tr class="border-b border-gray-600"><th class="pb-2">Tên</th><th class="pb-2">Cấp độ</th><th class="pb-2">Chức vụ</th><th class="pb-2 text-right">Thao tác</th></tr></thead><tbody>';
                 
                 if (members.length === 0) {
                     html += '<tr><td colspan="4" class="py-4 text-center text-gray-500">Chưa có thành viên nào</td></tr>';
                 } else {
-                    members.forEach(m => {
+                    members.forEach((m, idx) => {
                         let role = 'Thành viên';
                         if (m.type === 4) {
                             role = '<span class="text-red-400 font-bold">Tộc trưởng</span>';
@@ -636,11 +677,11 @@
                         }
                         html += `
                             <tr class="border-b border-gray-700">
-                                <td class="py-2">${m.name}</td>
-                                <td class="py-2">Lv ${m.level}</td>
+                                <td class="py-2">${escapeHtml(m.name)}</td>
+                                <td class="py-2">Lv ${Number(m.level || 1)}</td>
                                 <td class="py-2">${role}</td>
                                 <td class="py-2 text-right">
-                                    <button onclick="removeClanMember(${id}, '${m.name}')" class="text-red-400 hover:text-red-300"><i class="fas fa-user-minus"></i> Đuổi</button>
+                                    <button onclick="removeClanMemberByIdx(${Number(id)}, ${idx})" class="text-red-400 hover:text-red-300"><i class="fas fa-user-minus"></i> Đuổi</button>
                                 </td>
                             </tr>
                         `;
@@ -718,19 +759,6 @@
             });
         }
         
-        // Global load items dict
-        async function loadItemsDict() {
-            try {
-                itemsDict = await apiCall('/items/dict', 'GET');
-            } catch(e) {}
-        }
-        
-        // Init
-        loadUsers();
-        loadPlayers();
-        loadItemsDict();
-        loadClans();
-
         window.itemDict = {};
         
         async function loadItemDict() {
@@ -745,12 +773,12 @@
             try {
                 const items = JSON.parse(itemsStr);
                 return items.map(it => {
-                    const name = window.itemDict[it.id] || `Item_${it.id}`;
+                    const name = escapeHtml(window.itemDict[it.id] || `Item_${it.id}`);
                     const lock = it.isLock ? '<i class="fas fa-lock text-red-400 text-xs ml-1"></i>' : '';
-                    const upg = it.upgrade > 0 ? `<span class="text-yellow-400 ml-1">+${it.upgrade}</span>` : '';
+                    const upg = it.upgrade > 0 ? `<span class="text-yellow-400 ml-1">+${Number(it.upgrade)}</span>` : '';
                     return `<span class="inline-block bg-dark-800 border border-gray-600 rounded px-2 py-1 text-sm mr-2 mb-2">
                                 <span class="text-purple-300 font-bold">${name}</span>
-                                <span class="text-gray-400 ml-1">x${it.quantity}</span>${upg}${lock}
+                                <span class="text-gray-400 ml-1">x${Number(it.quantity || 1)}</span>${upg}${lock}
                             </span>`;
                 }).join('');
             } catch(e) {
@@ -773,14 +801,14 @@
                 res.data.forEach(g => {
                     tbody.innerHTML += `
                         <tr class="hover:bg-dark-700/50 transition-colors">
-                            <td class="p-4 font-bold text-red-400">${g.code}</td>
-                            <td class="p-4 text-blue-400">${g.coin.toLocaleString()}</td>
-                            <td class="p-4 text-yellow-400">${g.gold.toLocaleString()}</td>
-                            <td class="p-4 text-gray-300">${g.yen.toLocaleString()}</td>
+                            <td class="p-4 font-bold text-red-400">${escapeHtml(g.code)}</td>
+                            <td class="p-4 text-blue-400">${Number(g.coin || 0).toLocaleString()}</td>
+                            <td class="p-4 text-yellow-400">${Number(g.gold || 0).toLocaleString()}</td>
+                            <td class="p-4 text-gray-300">${Number(g.yen || 0).toLocaleString()}</td>
                             <td class="p-4">${formatGiftcodeItems(g.items)}</td>
                             <td class="p-4 text-right whitespace-nowrap">
-                                <button onclick="editGiftcode(${g.id})" class="bg-blue-900/40 hover:bg-blue-900/80 text-blue-400 px-3 py-2 rounded transition-colors mr-2" title="Sửa"><i class="fas fa-edit"></i></button>
-                                <button onclick="deleteGiftcode(${g.id})" class="bg-red-900/40 hover:bg-red-900/80 text-red-400 px-3 py-2 rounded transition-colors" title="Xoá"><i class="fas fa-trash"></i></button>
+                                <button onclick="editGiftcode(${Number(g.id)})" class="bg-blue-900/40 hover:bg-blue-900/80 text-blue-400 px-3 py-2 rounded transition-colors mr-2" title="Sửa"><i class="fas fa-edit"></i></button>
+                                <button onclick="deleteGiftcode(${Number(g.id)})" class="bg-red-900/40 hover:bg-red-900/80 text-red-400 px-3 py-2 rounded transition-colors" title="Xoá"><i class="fas fa-trash"></i></button>
                             </td>
                         </tr>
                     `;
@@ -794,7 +822,7 @@
             document.getElementById('newGcCoin').value = 0;
             document.getElementById('newGcGold').value = 0;
             document.getElementById('newGcYen').value = 0;
-            document.getElementById('newGcType').value = 0;
+            document.getElementById('newGcType').value = 1;
             
             document.getElementById('gcItemId').value = '';
             document.getElementById('gcItemUpgrade').value = 0;

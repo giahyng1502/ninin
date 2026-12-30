@@ -126,20 +126,24 @@ public class Store {
     }
 
     public void buy(Char p, int indexUI, int quantity) {
+        if (quantity <= 0) {
+            return;
+        }
         ItemStore item = get(indexUI);
         if (item == null) {
             return;
         }
         ItemTemplate template = item.getTemplate();
-        int slotNull = p.getSlotNull();
-        if ((template.isUpToUp && slotNull == 0) || (!template.isUpToUp && slotNull < quantity)) {
-            p.warningBagFull();
-            return;
-        }
         long giaXu = ((long) item.getCoin()) * ((long) quantity);
         long giaYen = ((long) item.getYen()) * ((long) quantity);
         long giaLuong = ((long) item.getGold()) * ((long) quantity);
         if (giaXu < 0 || giaYen < 0 || giaLuong < 0) {
+            return;
+        }
+        int bonusSlots = (Event.isLunarNewYear() && (giaLuong / 10) > 0) ? 1 : 0;
+        int slotNull = p.getSlotNull();
+        if ((template.isUpToUp && slotNull < 1 + bonusSlots) || (!template.isUpToUp && slotNull < quantity + bonusSlots)) {
+            p.warningBagFull();
             return;
         }
         if (giaXu > p.coin || giaLuong > p.user.gold || giaYen > p.yen) {
@@ -174,7 +178,7 @@ public class Store {
             n = 1;
         }
         for (int i = 0; i < n; i++) {
-            Item newItem = newItem = Converter.getInstance().toItem(item, Converter.RANDOM_OPTION);
+            Item newItem = Converter.getInstance().toItem(item, Converter.RANDOM_OPTION);
             if (template.isUpToUp) {
                 newItem.setQuantity(quantity);
             } else {
